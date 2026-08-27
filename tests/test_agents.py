@@ -11,8 +11,9 @@ Run with:
 from unittest.mock import patch
 
 from agents.idea_parser import idea_parser
+from agents.market_viability import market_viability
 from agents.regional_pricing import regional_pricing
-from schemas.models import ParsedIdea
+from schemas.models import MarketViabilityResult, ParsedIdea
 
 
 def test_idea_parser_with_region_does_not_need_clarification():
@@ -127,3 +128,58 @@ def test_regional_pricing_handles_missing_parsed_idea():
     """If somehow called before idea_parser, should not crash - just low confidence."""
     update = regional_pricing({})
     assert update["regional_pricing"].confidence == "low"
+
+
+def test_market_viability_summarizes_search_results_and_fills_real_sources():
+    """Sources on the returned result should come from actual search results,
+    not whatever the LLM echoed back - this guards against hallucinated citations."""
+    mock_search_results = [
+        {"title": "Juice market report", "url": "https://example.com/report", "content": "Growing 8% YoY."},
+        {"title": "Competitor list", "url": "https://example.com/competitors", "content": "Top 3 brands..."},
+    ]
+    mock_llm_result = MarketViabilityResult(
+        market_size_summary="Sizable and growing market.",
+        growth_trend="Growing ~8% YoY.",
+        key_competitors=["BrandA", "BrandB"],
+        demand_signal_summary="Strong demand signal from search coverage.",
+        sources=["https://hallucinated.example.com"],  # should get overwritten
+        confidence="high",
+    )
+
+    state = {"parsed_idea": _sample_parsed_idea()}
+
+    with patch("agents.market_viability.search", return_value=mock_search_results), \
+         patch("agents.market_viability.call_llm", return_value=mock_llm_result):
+        update = market_viability(state)
+
+    result = update["market_viability"]
+    assert result.market_size_summary == "Sizable and growing market."
+    assert set(result.sources) == {"https://example.com/report", "https://example.com/competitors"}
+
+
+def test_market_viability_handles_no_search_results():
+    state = {"parsed_idea": _sample_parsed_idea()}
+
+    with patch("agents.market_viability.search", return_value=[]):
+        update = market_viability(state)
+
+    result = update["market_viability"]
+    assert result.confidence == "low"
+    assert result.sources == []
+
+
+def test_market_viability_handles_llm_error():
+    from clients.groq_client import LLMCallError
+
+    mock_search_results = [
+        {"title": "Juice market report", "url": "https://example.com/report", "content": "Growing 8% YoY."},
+    ]
+    state = {"parsed_idea": _sample_parsed_idea()}
+
+    with patch("agents.market_viability.search", return_value=mock_search_results), \
+         patch("agents.market_viability.call_llm", side_effect=LLMCallError("boom")):
+        update = market_viability(state)
+
+    result = update["market_viability"]
+    assert result.confidence == "low"
+    assert result.sources == ["https://example.com/report"]
