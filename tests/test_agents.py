@@ -14,10 +14,13 @@ from agents.idea_parser import idea_parser
 from agents.market_viability import market_viability
 from agents.regional_pricing import regional_pricing
 from agents.social_sentiment import social_sentiment
+from agents.synthesis import synthesis
 from agents.technical_feasibility import technical_feasibility
 from schemas.models import (
+    FinalReport,
     MarketViabilityResult,
     ParsedIdea,
+    RegionalPricingResult,
     SocialSentimentResult,
     TechnicalFeasibilityResult,
 )
@@ -291,3 +294,119 @@ def test_technical_feasibility_handles_llm_error():
         update = technical_feasibility(state)
 
     assert update["technical_feasibility"].confidence == "low"
+
+
+def _mock_llm_final_report() -> FinalReport:
+    # Deliberately wrong/placeholder numeric fields and sources - synthesis()
+    # must overwrite these with its own deterministic computation.
+    return FinalReport(
+        category="WRONG",
+        target_region="WRONG",
+        market_summary="Solid demand and a growing market per the Market Viability data.",
+        technical_summary="Moderate complexity but accessible sourcing per Technical Feasibility.",
+        social_perceived_price_range="placeholder",
+        actual_market_price_range="placeholder",
+        recommended_price_band_low=0.0,
+        recommended_price_band_high=0.0,
+        feasibility_verdict="Feasible with Caveats",
+        confidence_level="high",
+        all_sources=["https://hallucinated.example.com"],
+    )
+
+
+def test_synthesis_computes_price_bands_and_overrides_llm_placeholders():
+    state = {
+        "parsed_idea": _sample_parsed_idea(),
+        "market_viability": MarketViabilityResult(
+            market_size_summary="Large and growing.",
+            growth_trend="Growing 8% YoY.",
+            key_competitors=["BrandA"],
+            demand_signal_summary="Strong.",
+            sources=["https://example.com/market"],
+            confidence="high",
+        ),
+        "social_sentiment": SocialSentimentResult(
+            price_expectations=[10.0, 12.0],
+            common_complaints=["Pricey"],
+            demand_signal_summary="Moderate.",
+            sources=["https://reddit.com/1"],
+            confidence="medium",
+        ),
+        "regional_pricing": RegionalPricingResult(
+            collected_prices=[15.0, 18.0, 20.0],
+            currency="USD",
+            median_price=18.0,
+            price_range_low=15.0,
+            price_range_high=20.0,
+            sources=["https://example.com/shop"],
+            confidence="high",
+        ),
+        "technical_feasibility": TechnicalFeasibilityResult(
+            sourcing_notes="Accessible.",
+            build_complexity_summary="Moderate.",
+            regulatory_notes="None identified.",
+            feasibility_score=7,
+            confidence="high",
+        ),
+    }
+
+    with patch("agents.synthesis.call_llm", return_value=_mock_llm_final_report()) as mocked_call:
+        update = synthesis(state)
+
+    mocked_call.assert_called_once()
+    report = update["final_report"]
+
+    # Deterministic fields must reflect real input data, not the LLM's placeholders.
+    assert report.category == "Food & Beverage"
+    assert report.target_region == "Austin, Texas"
+    assert set(report.all_sources) == {
+        "https://example.com/market",
+        "https://reddit.com/1",
+        "https://example.com/shop",
+    }
+    assert "USD" in report.social_perceived_price_range
+    assert "USD" in report.actual_market_price_range
+    assert report.recommended_price_band_low > 0
+    assert report.recommended_price_band_high >= report.recommended_price_band_low
+    # Narrative fields come through from the LLM untouched.
+    assert report.feasibility_verdict == "Feasible with Caveats"
+
+
+def test_synthesis_forces_low_confidence_when_no_price_data_at_all():
+    state = {
+        "parsed_idea": _sample_parsed_idea(),
+        "market_viability": None,
+        "social_sentiment": SocialSentimentResult(demand_signal_summary="None.", confidence="low"),
+        "regional_pricing": RegionalPricingResult(confidence="low"),
+        "technical_feasibility": None,
+    }
+    mock_report = _mock_llm_final_report()
+    mock_report.confidence_level = "high"  # LLM overconfident - agent should override this
+
+    with patch("agents.synthesis.call_llm", return_value=mock_report):
+        update = synthesis(state)
+
+    report = update["final_report"]
+    assert report.confidence_level == "low"
+    assert report.social_perceived_price_range == "Not enough data"
+    assert report.actual_market_price_range == "Not enough data"
+
+
+def test_synthesis_falls_back_gracefully_on_llm_error():
+    from clients.groq_client import LLMCallError
+
+    state = {
+        "parsed_idea": _sample_parsed_idea(),
+        "market_viability": None,
+        "social_sentiment": None,
+        "regional_pricing": None,
+        "technical_feasibility": None,
+    }
+
+    with patch("agents.synthesis.call_llm", side_effect=LLMCallError("boom")):
+        update = synthesis(state)
+
+    report = update["final_report"]
+    assert report.feasibility_verdict == "Not Recommended"
+    assert report.confidence_level == "low"
+    assert report.category == "Food & Beverage"
