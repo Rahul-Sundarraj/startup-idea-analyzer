@@ -197,7 +197,7 @@ def test_market_viability_handles_llm_error():
     assert result.sources == ["https://example.com/report"]
 
 
-def test_social_sentiment_combines_reddit_and_quora_sources():
+def test_social_sentiment_combines_reddit_and_quora_sources_when_reddit_enabled():
     mock_reddit_posts = [
         {
             "title": "Anyone tried cold-pressed juice subscriptions?",
@@ -220,7 +220,8 @@ def test_social_sentiment_combines_reddit_and_quora_sources():
 
     state = {"parsed_idea": _sample_parsed_idea()}
 
-    with patch("agents.social_sentiment.search_posts", return_value=mock_reddit_posts), \
+    with patch("agents.social_sentiment.config.ENABLE_REDDIT_AGENT", True), \
+         patch("agents.social_sentiment.search_posts", return_value=mock_reddit_posts), \
          patch("agents.social_sentiment.search_quora", return_value=mock_quora_results), \
          patch("agents.social_sentiment.call_llm", return_value=mock_llm_result):
         update = social_sentiment(state)
@@ -228,18 +229,75 @@ def test_social_sentiment_combines_reddit_and_quora_sources():
     result = update["social_sentiment"]
     assert result.price_expectations == [12.0]
     assert set(result.sources) == {"https://reddit.com/r/juice/1", "https://quora.com/q1"}
+    # Both sources contributed - confidence is left exactly as the LLM returned it, and no caveat note.
+    assert result.confidence == "medium"
+    assert result.note is None
 
 
 def test_social_sentiment_handles_no_discussion_found():
     state = {"parsed_idea": _sample_parsed_idea()}
 
-    with patch("agents.social_sentiment.search_posts", return_value=[]), \
+    with patch("agents.social_sentiment.config.ENABLE_REDDIT_AGENT", False), \
+         patch("agents.social_sentiment.search_posts", return_value=[]), \
          patch("agents.social_sentiment.search_quora", return_value=[]):
         update = social_sentiment(state)
 
     result = update["social_sentiment"]
     assert result.confidence == "low"
     assert result.price_expectations == []
+
+
+def test_social_sentiment_skips_reddit_and_uses_quora_only_when_disabled():
+    """With ENABLE_REDDIT_AGENT off (the default), search_posts must never be
+    called, and the result should note the single-source caveat with
+    confidence stepped down one level from what the LLM returned."""
+    mock_quora_results = [
+        {"title": "Is cold-pressed juice worth it?", "url": "https://quora.com/q1", "content": "Prices seem high."}
+    ]
+    mock_llm_result = SocialSentimentResult(
+        price_expectations=[12.0],
+        common_complaints=["Perceived as expensive"],
+        demand_signal_summary="Moderate interest, price-sensitive.",
+        confidence="medium",
+    )
+
+    state = {"parsed_idea": _sample_parsed_idea()}
+
+    with patch("agents.social_sentiment.config.ENABLE_REDDIT_AGENT", False), \
+         patch("agents.social_sentiment.search_posts") as mocked_reddit, \
+         patch("agents.social_sentiment.search_quora", return_value=mock_quora_results), \
+         patch("agents.social_sentiment.call_llm", return_value=mock_llm_result):
+        update = social_sentiment(state)
+
+    mocked_reddit.assert_not_called()
+    result = update["social_sentiment"]
+    assert result.sources == ["https://quora.com/q1"]
+    assert result.confidence == "low"  # stepped down from "medium"
+    assert result.note is not None and "disabled" in result.note
+
+
+def test_social_sentiment_steps_down_confidence_when_reddit_enabled_but_empty():
+    """Even with the flag on, if Reddit simply returns nothing, the result
+    is still single-source and should get the same confidence step-down."""
+    mock_quora_results = [
+        {"title": "Is cold-pressed juice worth it?", "url": "https://quora.com/q1", "content": "Prices seem high."}
+    ]
+    mock_llm_result = SocialSentimentResult(
+        demand_signal_summary="Moderate interest.",
+        confidence="high",
+    )
+
+    state = {"parsed_idea": _sample_parsed_idea()}
+
+    with patch("agents.social_sentiment.config.ENABLE_REDDIT_AGENT", True), \
+         patch("agents.social_sentiment.search_posts", return_value=[]), \
+         patch("agents.social_sentiment.search_quora", return_value=mock_quora_results), \
+         patch("agents.social_sentiment.call_llm", return_value=mock_llm_result):
+        update = social_sentiment(state)
+
+    result = update["social_sentiment"]
+    assert result.confidence == "medium"  # stepped down from "high"
+    assert "No Reddit discussion" in result.note
 
 
 def test_technical_feasibility_uses_search_context_when_available():

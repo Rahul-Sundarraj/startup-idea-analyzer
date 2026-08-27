@@ -41,13 +41,21 @@ REDDIT_USER_AGENT = os.getenv("REDDIT_USER_AGENT", "startup-idea-analyzer/0.1")
 
 APIFY_API_TOKEN = os.getenv("APIFY_API_TOKEN", "")
 
+
+def _env_flag(name: str, default: str = "false") -> bool:
+    """Parse a boolean-ish env var ("true"/"1"/"yes", case-insensitive)."""
+    return os.getenv(name, default).strip().lower() in ("true", "1", "yes")
+
+
+# Feature flag: Reddit sentiment is OFF by default so the app still works
+# without Reddit API credentials (e.g. while waiting on Reddit's app
+# registration). When off, the Social Sentiment agent runs on Quora data
+# alone instead of calling clients/reddit_client.py.
+ENABLE_REDDIT_AGENT = _env_flag("ENABLE_REDDIT_AGENT")
+
 # Feature flag: Instagram sentiment agent is a stretch goal and is OFF by
-# default. Accepts "true"/"1"/"yes" (case-insensitive) as truthy.
-ENABLE_INSTAGRAM_AGENT = os.getenv("ENABLE_INSTAGRAM_AGENT", "false").strip().lower() in (
-    "true",
-    "1",
-    "yes",
-)
+# default.
+ENABLE_INSTAGRAM_AGENT = _env_flag("ENABLE_INSTAGRAM_AGENT")
 
 
 # ---------------------------------------------------------------------------

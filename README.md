@@ -22,7 +22,8 @@ backed by cited sources.
 2. **Researches in parallel**, once a region is known:
    - Market size, growth trend, and competitors (web search)
    - Real-world prices for the product/service in that region (Google Shopping)
-   - Social sentiment and price expectations from Reddit and Quora discussion
+   - Social sentiment and price expectations from Quora discussion (and
+     Reddit too, if you've enabled it - see below)
    - Technical/operational feasibility (sourcing, build complexity, regulation)
    - *(optional)* Instagram sentiment, if enabled
 3. **Synthesizes** everything - combining social price expectations and actual
@@ -74,7 +75,7 @@ research agents that run in parallel, then all fan back into a single
 | LLM provider | Groq (`llama-3.1-8b-instant` for research agents, `llama-3.3-70b-versatile` for synthesis) |
 | General web search | Tavily |
 | Regional pricing | SerpAPI (Google Shopping) |
-| Reddit sentiment | PRAW (official Reddit API) |
+| Reddit sentiment | PRAW (official Reddit API), optional, feature-flagged off by default |
 | Quora sentiment | Tavily, scoped with `site:quora.com` (no scraping) |
 | Instagram sentiment | Apify (optional, feature-flagged off by default) |
 | Structured outputs | Pydantic v2 |
@@ -126,10 +127,19 @@ streamlit run app.py
 | `GROQ_API_KEY` | Sign up at [console.groq.com](https://console.groq.com), then create a key under **API Keys**. |
 | `TAVILY_API_KEY` | Sign up at [tavily.com](https://tavily.com) - the free tier includes an API key on your dashboard. |
 | `SERPAPI_API_KEY` | Sign up at [serpapi.com](https://serpapi.com) and copy your key from the dashboard. |
-| `REDDIT_CLIENT_ID` / `REDDIT_CLIENT_SECRET` | Log into Reddit, go to [reddit.com/prefs/apps](https://www.reddit.com/prefs/apps), click **create another app...**, choose type **script**. The client ID is the string under the app name; the secret is labeled "secret". |
+| `ENABLE_REDDIT_AGENT` | Set to `true` to turn on Reddit sentiment (requires the three Reddit keys below). **Defaults to `false`** - see the note below. |
+| `REDDIT_CLIENT_ID` / `REDDIT_CLIENT_SECRET` | Log into Reddit, go to [reddit.com/prefs/apps](https://www.reddit.com/prefs/apps), click **create another app...**, choose type **script**. The client ID is the string under the app name; the secret is labeled "secret". Only needed if you enable the Reddit agent. |
 | `REDDIT_USER_AGENT` | Any descriptive string, e.g. `startup-idea-analyzer/0.1 by <your-reddit-username>`. |
 | `APIFY_API_TOKEN` | Sign up at [apify.com](https://apify.com), then find your token under **Settings → Integrations**. Only needed if you enable the Instagram agent. |
 | `ENABLE_INSTAGRAM_AGENT` | Set to `true` to turn on the optional Instagram sentiment agent (requires `APIFY_API_TOKEN`). Defaults to `false`. |
+
+> **Reddit integration is currently disabled by default** (`ENABLE_REDDIT_AGENT=false`)
+> so the app works out of the box even without Reddit API credentials. While
+> it's off, the Social Sentiment agent runs on Quora data alone and steps its
+> `confidence` down one level to reflect the weaker single-source signal. Once
+> you've registered a Reddit app and set `ENABLE_REDDIT_AGENT=true` plus the
+> three `REDDIT_*` keys above, it automatically resumes combining Reddit and
+> Quora data - no other code changes needed.
 
 ## Running tests
 

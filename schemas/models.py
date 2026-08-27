@@ -60,6 +60,10 @@ class SocialSentimentResult(BaseModel):
     demand_signal_summary: str = Field(description="Summary of how people talk about wanting/needing this.")
     sources: list[str] = Field(default_factory=list)
     confidence: ConfidenceLevel = "medium"
+    note: Optional[str] = Field(
+        default=None,
+        description="Caveat about this result, e.g. that Reddit was disabled/unavailable and only Quora data was used.",
+    )
 
 
 class RegionalPricingResult(BaseModel):
