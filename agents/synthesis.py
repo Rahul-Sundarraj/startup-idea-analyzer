@@ -115,11 +115,18 @@ def synthesis(state: AnalyzerState) -> dict:
         f"({resolved_category} / {parsed_idea.subniche if parsed_idea else 'Unknown'}), "
         f"business model: {parsed_idea.business_model if parsed_idea else 'Unknown'}, "
         f"target region: {resolved_region}.\n\n"
-        f"Market Viability: {market.model_dump_json() if market else 'No data.'}\n\n"
-        f"Social Sentiment: {social.model_dump_json() if social else 'No data.'}\n\n"
-        f"Regional Pricing: {regional.model_dump_json() if regional else 'No data.'}\n\n"
+        # `sources` is excluded from every payload below - it's often the
+        # largest part of each result (dozens of URLs) and the LLM has
+        # already been told not to bother with sources/numbers; the real
+        # source list is compiled deterministically into `all_sources`
+        # above instead. Keeping it out of the prompt matters in practice:
+        # Groq's free tier caps some models at a fairly low tokens-per-minute
+        # budget, and a full sources dump can blow past it on its own.
+        f"Market Viability: {market.model_dump_json(exclude={'sources'}) if market else 'No data.'}\n\n"
+        f"Social Sentiment: {social.model_dump_json(exclude={'sources'}) if social else 'No data.'}\n\n"
+        f"Regional Pricing: {regional.model_dump_json(exclude={'sources'}) if regional else 'No data.'}\n\n"
         f"Technical Feasibility: {technical.model_dump_json() if technical else 'No data.'}\n\n"
-        + (f"Instagram Sentiment: {instagram.model_dump_json()}\n\n" if instagram else "")
+        + (f"Instagram Sentiment: {instagram.model_dump_json(exclude={'sources'})}\n\n" if instagram else "")
         + f"Computed social-perceived price range: {_format_range(social_stats, currency)}\n"
         f"Computed actual-market price range: {_format_range(actual_stats, currency)}\n"
         f"Computed recommended price band: {currency} {recommended_low:,.2f} - {recommended_high:,.2f}"

@@ -5,7 +5,18 @@ meaningfully, so only the range-string parser is unit tested here; the UI
 was additionally verified manually via `streamlit run app.py`.
 """
 
-from app import _parse_two_numbers
+from app import _escape_markdown_dollars, _parse_two_numbers
+
+
+def test_escape_markdown_dollars_prevents_latex_math_interpretation():
+    """Streamlit renders text between a pair of '$' as LaTeX math, which
+    mangles ordinary dollar amounts in LLM-authored summaries (see
+    https://github.com - a real bug hit when a summary mentioned both
+    "$1.0 billion" and "$0.71 billion" in the same paragraph)."""
+    text = "The market is worth $1.0 billion, with $0.71 billion in North America."
+    escaped = _escape_markdown_dollars(text)
+    assert "$" not in escaped.replace("\\$", "")
+    assert escaped == "The market is worth \\$1.0 billion, with \\$0.71 billion in North America."
 
 
 def test_parse_two_numbers_extracts_low_and_high():

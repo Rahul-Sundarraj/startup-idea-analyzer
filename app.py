@@ -22,6 +22,17 @@ st.set_page_config(page_title="Startup Idea Analyzer", page_icon="🚀", layout=
 # ---------------------------------------------------------------------------
 # Small helpers for rendering the price comparison bars
 # ---------------------------------------------------------------------------
+def _escape_markdown_dollars(text: str) -> str:
+    """
+    Escape literal '$' so Streamlit's markdown renderer doesn't mistake a
+    dollar amount (e.g. "$1.0 billion ... $0.71 billion") for a pair of
+    LaTeX math delimiters, which mangles the text into garbled math symbols.
+    LLM-authored narrative fields routinely mention prices this way, so this
+    is applied to every free-text field before it's displayed.
+    """
+    return text.replace("$", "\\$")
+
+
 def _parse_two_numbers(text: str) -> Optional[tuple[float, float]]:
     """Extract the low/high numbers out of a range string like 'USD 10.00 - 20.00'."""
     numbers = re.findall(r"[\d,]+\.?\d*", text.replace(",", ""))
@@ -99,10 +110,10 @@ def _render_report(report: FinalReport) -> None:
     verdict_fn(f"**Feasibility Verdict: {report.feasibility_verdict}**  (confidence: {report.confidence_level})")
 
     st.subheader("📈 Market Summary")
-    st.write(report.market_summary)
+    st.write(_escape_markdown_dollars(report.market_summary))
 
     st.subheader("🛠️ Technical Feasibility")
-    st.write(report.technical_summary)
+    st.write(_escape_markdown_dollars(report.technical_summary))
 
     _render_price_section(report)
 

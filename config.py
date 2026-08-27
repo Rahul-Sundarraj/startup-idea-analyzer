@@ -21,11 +21,17 @@ load_dotenv()
 # Groq model names
 # ---------------------------------------------------------------------------
 # Small/fast model used by most agents (parsing, extraction, summarization).
-SMALL_MODEL = "llama-3.1-8b-instant"
+# NOTE: originally "llama-3.1-8b-instant", but Groq has since retired that
+# model from its lineup (confirmed via a live models.list() call against
+# this project's key on 2026-08-28) - swapped for the closest current
+# fast/small equivalent. Update here if Groq's lineup changes again.
+SMALL_MODEL = "openai/gpt-oss-20b"
 
 # Larger model reserved for the final Synthesis agent, which reasons over
 # every upstream agent's output at once and needs more capability.
-SYNTHESIS_MODEL = "llama-3.3-70b-versatile"
+# NOTE: originally "llama-3.3-70b-versatile", retired for the same reason
+# as SMALL_MODEL above - swapped for the larger model in the same family.
+SYNTHESIS_MODEL = "openai/gpt-oss-120b"
 
 
 # ---------------------------------------------------------------------------
