@@ -13,7 +13,8 @@ from unittest.mock import patch
 from agents.idea_parser import idea_parser
 from agents.market_viability import market_viability
 from agents.regional_pricing import regional_pricing
-from schemas.models import MarketViabilityResult, ParsedIdea
+from agents.social_sentiment import social_sentiment
+from schemas.models import MarketViabilityResult, ParsedIdea, SocialSentimentResult
 
 
 def test_idea_parser_with_region_does_not_need_clarification():
@@ -183,3 +184,48 @@ def test_market_viability_handles_llm_error():
     result = update["market_viability"]
     assert result.confidence == "low"
     assert result.sources == ["https://example.com/report"]
+
+
+def test_social_sentiment_combines_reddit_and_quora_sources():
+    mock_reddit_posts = [
+        {
+            "title": "Anyone tried cold-pressed juice subscriptions?",
+            "selftext": "I'd pay around $12 a bottle if it's fresh.",
+            "score": 42,
+            "permalink": "https://reddit.com/r/juice/1",
+            "subreddit": "juice",
+        }
+    ]
+    mock_quora_results = [
+        {"title": "Is cold-pressed juice worth it?", "url": "https://quora.com/q1", "content": "Prices seem high."}
+    ]
+    mock_llm_result = SocialSentimentResult(
+        price_expectations=[12.0],
+        common_complaints=["Perceived as expensive"],
+        demand_signal_summary="Moderate interest, price-sensitive.",
+        sources=["https://hallucinated.example.com"],
+        confidence="medium",
+    )
+
+    state = {"parsed_idea": _sample_parsed_idea()}
+
+    with patch("agents.social_sentiment.search_posts", return_value=mock_reddit_posts), \
+         patch("agents.social_sentiment.search_quora", return_value=mock_quora_results), \
+         patch("agents.social_sentiment.call_llm", return_value=mock_llm_result):
+        update = social_sentiment(state)
+
+    result = update["social_sentiment"]
+    assert result.price_expectations == [12.0]
+    assert set(result.sources) == {"https://reddit.com/r/juice/1", "https://quora.com/q1"}
+
+
+def test_social_sentiment_handles_no_discussion_found():
+    state = {"parsed_idea": _sample_parsed_idea()}
+
+    with patch("agents.social_sentiment.search_posts", return_value=[]), \
+         patch("agents.social_sentiment.search_quora", return_value=[]):
+        update = social_sentiment(state)
+
+    result = update["social_sentiment"]
+    assert result.confidence == "low"
+    assert result.price_expectations == []
