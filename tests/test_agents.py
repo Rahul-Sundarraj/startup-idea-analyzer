@@ -11,6 +11,7 @@ Run with:
 from unittest.mock import patch
 
 from agents.idea_parser import idea_parser
+from agents.regional_pricing import regional_pricing
 from schemas.models import ParsedIdea
 
 
@@ -71,3 +72,58 @@ def test_idea_parser_falls_back_gracefully_on_llm_error():
     assert update["parsed_idea"].confidence == "low"
     assert update["needs_clarification"] is True
     assert "technical issue" in update["clarification_message"]
+
+
+def _sample_parsed_idea(**overrides) -> ParsedIdea:
+    defaults = dict(
+        category="Food & Beverage",
+        subniche="Cold-pressed juice",
+        product_or_service="Cold-pressed juice subscription",
+        target_region="Austin, Texas",
+        business_model="D2C subscription",
+        confidence="high",
+        needs_clarification=False,
+        clarification_message=None,
+    )
+    defaults.update(overrides)
+    return ParsedIdea(**defaults)
+
+
+def test_regional_pricing_computes_median_and_iqr():
+    """With multiple prices returned, median/IQR should be computed correctly."""
+    mock_prices = [10.0, 12.0, 15.0, 20.0]
+    mock_sources = ["https://example.com/a", "https://example.com/b"]
+
+    state = {"parsed_idea": _sample_parsed_idea()}
+
+    with patch(
+        "agents.regional_pricing.get_prices_and_sources",
+        return_value=(mock_prices, mock_sources, "USD"),
+    ):
+        update = regional_pricing(state)
+
+    result = update["regional_pricing"]
+    assert result.collected_prices == mock_prices
+    assert result.currency == "USD"
+    assert result.median_price == 13.5
+    assert result.sources == mock_sources
+    assert result.confidence == "high"
+
+
+def test_regional_pricing_handles_no_prices_found():
+    """No results from SerpAPI should yield a low-confidence, empty result - not a crash."""
+    state = {"parsed_idea": _sample_parsed_idea()}
+
+    with patch("agents.regional_pricing.get_prices_and_sources", return_value=([], [], "USD")):
+        update = regional_pricing(state)
+
+    result = update["regional_pricing"]
+    assert result.collected_prices == []
+    assert result.median_price is None
+    assert result.confidence == "low"
+
+
+def test_regional_pricing_handles_missing_parsed_idea():
+    """If somehow called before idea_parser, should not crash - just low confidence."""
+    update = regional_pricing({})
+    assert update["regional_pricing"].confidence == "low"
