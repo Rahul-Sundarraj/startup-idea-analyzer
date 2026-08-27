@@ -14,7 +14,13 @@ from agents.idea_parser import idea_parser
 from agents.market_viability import market_viability
 from agents.regional_pricing import regional_pricing
 from agents.social_sentiment import social_sentiment
-from schemas.models import MarketViabilityResult, ParsedIdea, SocialSentimentResult
+from agents.technical_feasibility import technical_feasibility
+from schemas.models import (
+    MarketViabilityResult,
+    ParsedIdea,
+    SocialSentimentResult,
+    TechnicalFeasibilityResult,
+)
 
 
 def test_idea_parser_with_region_does_not_need_clarification():
@@ -229,3 +235,59 @@ def test_social_sentiment_handles_no_discussion_found():
     result = update["social_sentiment"]
     assert result.confidence == "low"
     assert result.price_expectations == []
+
+
+def test_technical_feasibility_uses_search_context_when_available():
+    mock_results = [
+        {"title": "Cold press equipment suppliers", "url": "https://example.com/s", "content": "Widely available."}
+    ]
+    mock_llm_result = TechnicalFeasibilityResult(
+        sourcing_notes="Equipment and produce suppliers are widely available.",
+        build_complexity_summary="Moderate - requires cold-chain logistics.",
+        regulatory_notes="Requires local food handling permits.",
+        feasibility_score=7,
+        confidence="high",
+    )
+
+    state = {"parsed_idea": _sample_parsed_idea()}
+
+    with patch("agents.technical_feasibility.search", return_value=mock_results), \
+         patch("agents.technical_feasibility.call_llm", return_value=mock_llm_result) as mocked_call:
+        update = technical_feasibility(state)
+
+    mocked_call.assert_called_once()
+    result = update["technical_feasibility"]
+    assert result.feasibility_score == 7
+    assert result.confidence == "high"
+
+
+def test_technical_feasibility_still_calls_llm_with_no_search_results():
+    """Feasibility is a reasoning task - it should still produce an assessment
+    from general knowledge even with zero search hits, rather than defaulting."""
+    mock_llm_result = TechnicalFeasibilityResult(
+        sourcing_notes="Likely accessible based on general knowledge.",
+        build_complexity_summary="Moderate.",
+        regulatory_notes="Unclear without more data.",
+        feasibility_score=6,
+        confidence="medium",
+    )
+    state = {"parsed_idea": _sample_parsed_idea()}
+
+    with patch("agents.technical_feasibility.search", return_value=[]), \
+         patch("agents.technical_feasibility.call_llm", return_value=mock_llm_result) as mocked_call:
+        update = technical_feasibility(state)
+
+    mocked_call.assert_called_once()
+    assert update["technical_feasibility"].feasibility_score == 6
+
+
+def test_technical_feasibility_handles_llm_error():
+    from clients.groq_client import LLMCallError
+
+    state = {"parsed_idea": _sample_parsed_idea()}
+
+    with patch("agents.technical_feasibility.search", return_value=[]), \
+         patch("agents.technical_feasibility.call_llm", side_effect=LLMCallError("boom")):
+        update = technical_feasibility(state)
+
+    assert update["technical_feasibility"].confidence == "low"
