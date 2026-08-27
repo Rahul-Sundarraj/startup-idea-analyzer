@@ -13,11 +13,13 @@ from unittest.mock import patch
 from agents.idea_parser import idea_parser
 from agents.market_viability import market_viability
 from agents.regional_pricing import regional_pricing
+from agents.instagram_sentiment import instagram_sentiment
 from agents.social_sentiment import social_sentiment
 from agents.synthesis import synthesis
 from agents.technical_feasibility import technical_feasibility
 from schemas.models import (
     FinalReport,
+    InstagramSentimentResult,
     MarketViabilityResult,
     ParsedIdea,
     RegionalPricingResult,
@@ -410,3 +412,50 @@ def test_synthesis_falls_back_gracefully_on_llm_error():
     assert report.feasibility_verdict == "Not Recommended"
     assert report.confidence_level == "low"
     assert report.category == "Food & Beverage"
+
+
+def test_instagram_sentiment_disabled_by_default():
+    """With ENABLE_INSTAGRAM_AGENT unset/false, the agent must short-circuit
+    and never touch Apify or Groq at all."""
+    state = {"parsed_idea": _sample_parsed_idea()}
+
+    with patch("agents.instagram_sentiment.config.ENABLE_INSTAGRAM_AGENT", False), \
+         patch("agents.instagram_sentiment.get_instagram_posts") as mocked_apify:
+        update = instagram_sentiment(state)
+
+    mocked_apify.assert_not_called()
+    assert update["instagram_sentiment"].confidence == "low"
+
+
+def test_instagram_sentiment_enabled_summarizes_posts():
+    mock_posts = [
+        {"caption": "Loving this juice, worth every $10!", "likesCount": 120, "commentsCount": 5, "url": "https://instagram.com/p/1"}
+    ]
+    mock_llm_result = InstagramSentimentResult(
+        price_expectations=[10.0],
+        common_complaints=[],
+        demand_signal_summary="High engagement.",
+        sources=["https://hallucinated.example.com"],
+        confidence="medium",
+    )
+
+    state = {"parsed_idea": _sample_parsed_idea()}
+
+    with patch("agents.instagram_sentiment.config.ENABLE_INSTAGRAM_AGENT", True), \
+         patch("agents.instagram_sentiment.get_instagram_posts", return_value=mock_posts), \
+         patch("agents.instagram_sentiment.call_llm", return_value=mock_llm_result):
+        update = instagram_sentiment(state)
+
+    result = update["instagram_sentiment"]
+    assert result.price_expectations == [10.0]
+    assert result.sources == ["https://instagram.com/p/1"]
+
+
+def test_instagram_sentiment_enabled_but_no_posts_found():
+    state = {"parsed_idea": _sample_parsed_idea()}
+
+    with patch("agents.instagram_sentiment.config.ENABLE_INSTAGRAM_AGENT", True), \
+         patch("agents.instagram_sentiment.get_instagram_posts", return_value=[]):
+        update = instagram_sentiment(state)
+
+    assert update["instagram_sentiment"].confidence == "low"
